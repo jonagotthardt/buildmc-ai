@@ -1,0 +1,27 @@
+requests>=2.32.0
+beautifulsoup4>=4.12.0
+lxml>=5.2.0
+markdownify>=0.13.0
+pydantic>=2.7.0
+pyyaml>=6.0.1
+sqlitedict>=2.1.0
+sentence-transformers>=3.0.0
+numpy>=1.26.0
+tqdm>=4.66.0
+schedule>=1.2.0
+psutil>=6.0.0
+httpx>=0.27.0
+aiohttp>=3.9.0
+
+# Windows DirectML training
+torch==2.4.1
+torch-directml
+WMI>=1.5.1
+transformers>=4.44.0
+trl>=0.9.0
+peft>=0.12.0
+huggingface-hub>=0.24.0
+
+# Linux ROCm/CUDA training (optional)
+# unsloth>=2024.8.0
+# bitsandbytes>=0.43.0

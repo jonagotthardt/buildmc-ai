@@ -1,0 +1,144 @@
+PROJECT_CONTEXT.md
+AI Minecraft Launcher – Projektkontext
+Projektvision
+Dieses Projekt verfolgt das Ziel, einen Minecraft-Launcher mit einer vollständig integrierten lokalen KI zu entwickeln.
+Die KI soll nicht nur ein Chatbot sein, sondern als intelligenter Assistent innerhalb des Launchers fungieren und den Benutzer bei nahezu allen Aufgaben rund um Minecraft unterstützen.
+Langfristig soll die KI:
+Fehler selbst analysieren
+Crashlogs interpretieren
+Modkonflikte erkennen
+Performanceprobleme untersuchen
+Launcher-Probleme diagnostizieren
+Instanzen verwalten
+Server analysieren
+eigenständig Wissen sammeln
+ihr Wissen kontinuierlich erweitern
+Das Ziel ist eine KI, die sich wie ein technischer Minecraft-Experte verhält.
+Aktuelle Hardware
+CPU
+Intel Core i7-13700KF
+GPU
+AMD Radeon RX6600 (8 GB VRAM)
+Backend:
+DirectML
+GPU wird erkannt als:
+DirectML:privateuseone:0
+Momentane GPU-Auslastung:
+ungefähr 20–30 %
+VRAM meistens ca. 2 GB von 8 GB
+RAM
+16 GB DDR4
+XMP aktiviert
+3600 MT/s
+Storage
+512 GB NVMe
+240 GB SSD
+250 GB SSD
+1 TB HDD
+zusätzliche USB-Datenträger
+Pagefile befindet sich auf der NVMe.
+Betriebssystem
+Windows 11
+Linux wurde getestet.
+Erkenntnisse:
+Linux besitzt ein sehr gutes RAM-Management.
+Windows arbeitet für dieses Projekt momentan stabiler und harmoniert besser mit den benötigten Entwicklungswerkzeugen.
+DirectML wird aktuell als GPU-Backend verwendet.
+Aktuelle Probleme
+1. Training
+Das Trainingsprogramm enthält noch viele Fehler.
+Diese Fehler verhindern momentan zuverlässiges GPU-Training.
+Die Fehler müssen schrittweise beseitigt werden.
+2. Crawling
+Das Crawling funktioniert momentan nur eingeschränkt.
+Es werden deutlich weniger Daten gesammelt als geplant.
+Der Crawler muss robuster werden.
+3. GPU
+Die GPU wird zwar erkannt,
+jedoch wird sie kaum ausgelastet.
+Ziel:
+deutlich höhere GPU-Auslastung.
+4. RAM
+Der größte Flaschenhals.
+Während großer Workloads entstehen ungefähr:
+40–70 GB RAM-Bedarf.
+Dazu gehören:
+Crawling
+Training
+Coding
+Firefox
+Discord
+Musik
+weitere Programme
+Knowledge Base
+Aktueller Stand:
+über 22 Millionen Einträge.
+Diese Daten sollen langfristig das Wissen der KI bilden.
+Die Knowledge Base soll wachsen.
+Sie ist nicht nur Speicher, sondern die Grundlage für spätere Entscheidungen der KI.
+Geplante Datenpipeline
+Die Daten sollen NICHT dauerhaft gleichzeitig verarbeitet werden.
+Geplanter Ablauf:
+Crawl Batch sammeln
+Rohdaten speichern
+Bereinigung
+Chunking
+Verarbeitung
+Training
+Evaluation
+Wiederholen
+Das Ziel ist eine stabile Pipeline mit kontrolliertem Speicherverbrauch.
+Architekturprinzipien
+Das Projekt soll möglichst modular aufgebaut werden.
+Bevorzugt werden:
+kleine Komponenten
+klare Zuständigkeiten
+einfache Erweiterbarkeit
+nachvollziehbare Logs
+reproduzierbare Fehler
+Große monolithische Lösungen sollen vermieden werden.
+Debugging
+Ein langfristiges Ziel ist ein automatisches Debugging-System.
+Dieses System soll:
+Fehler erkennen
+Logs sammeln
+relevante Codebereiche finden
+automatisch einen vollständigen Prompt erzeugen
+diesen an Kimi übergeben
+Dadurch soll möglichst wenig manuelle Fehleranalyse nötig sein.
+Rolle von Kimi
+Kimi dient hauptsächlich als Entwicklungsassistent.
+Sie soll:
+Code verbessern
+Fehler analysieren
+Architektur bewerten
+neue Komponenten entwickeln
+bestehende Komponenten refaktorieren
+Antworten sollten technisch begründet werden.
+Langfristige Ziele
+leistungsfähige lokale KI
+selbstständig wachsende Knowledge Base
+stabile Crawling-Pipeline
+zuverlässiges GPU-Training
+intelligente Fehleranalyse
+Integration direkt in den Minecraft-Launcher
+modulare Architektur
+möglichst geringe RAM-Nutzung
+hohe Stabilität
+Bereits erkannte Probleme
+RAM ist derzeit der größte Flaschenhals.
+GPU wird noch nicht effizient ausgelastet.
+Das Trainingsprogramm besitzt noch viele Fehler.
+Crawling muss deutlich verbessert werden.
+Große Datenmengen dürfen nicht vollständig im RAM verarbeitet werden.
+Daten sollen in kontrollierten Batches verarbeitet werden.
+Hinweise für Kimi
+Bei Vorschlägen bitte:
+möglichst bestehende Architektur weiterverwenden
+keine unnötigen Komplett-Neuschreibungen vorschlagen
+Änderungen möglichst modular halten
+Performance berücksichtigen
+Speicherverbrauch berücksichtigen
+GPU-Nutzung verbessern
+Lösungen möglichst Schritt für Schritt entwickeln
+Wenn Informationen fehlen, zunächst gezielt nachfragen, bevor größere Architekturänderungen vorgeschlagen werden.

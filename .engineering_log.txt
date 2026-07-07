@@ -1,0 +1,77 @@
+ENGINEERING_LOG.md
+Eintrag 001 - GPU wird erkannt, aber kaum ausgelastet
+Beobachtung
+Die AMD RX6600 wird durch DirectML erkannt.
+Angezeigtes Gerät:
+DirectML:privateuseone:0
+GPU-Auslastung liegt typischerweise zwischen 20 % und 30 %.
+VRAM-Auslastung liegt meist bei ungefähr 2 GB von 8 GB.
+Erwartung
+Das Training sollte die GPU deutlich stärker auslasten.
+Mögliche Ursachen
+Bestimmte Operationen fallen auf die CPU zurück.
+Batchgrößen sind zu klein.
+Das Modell ist zu klein, um die GPU auszulasten.
+Die Datenpipeline liefert der GPU nicht kontinuierlich Arbeit.
+Fehler im Trainingsprogramm verhindern echte GPU-Trainingsschritte.
+Bekannte Fakten
+AMD RX6600
+DirectML Backend
+0.5B Modell
+Training enthält bekannte Bugs
+Crawling funktioniert noch nicht zuverlässig
+Aktueller Status
+Nicht gelöst.
+Nächste Schritte
+Logging der Trainingsschritte erweitern.
+CPU- und GPU-Auslastung parallel messen.
+Batchgrößen prüfen.
+Backend-Ausgaben dokumentieren.
+Eintrag 002 - RAM-Explosion
+Beobachtung
+Bei größeren Workloads entstehen RAM-Verbräuche von 40–70 GB.
+Beteiligte Komponenten
+Knowledge Base
+Crawling
+Training
+Browser
+Discord
+Entwicklungswerkzeuge
+Vermutete Ursachen
+Zu viele Daten gleichzeitig im Speicher.
+Fehlendes Streaming.
+Keine Batch-Verarbeitung.
+Zu große Datenstrukturen.
+Geplante Lösung
+Verarbeitung in kontrollierten Batches:
+Crawl → Speichern → Chunking → Verarbeitung → Training
+statt
+Crawl → Sofort trainieren → Wiederholen
+Status
+Teilweise verstanden.
+ 
+Noch nicht umgesetzt.
+Eintrag 003 - Knowledge Base
+Aktueller Stand
+Über 22 Millionen Einträge.
+Ziel
+Die Knowledge Base soll die Wissensgrundlage der KI bilden.
+Erkenntnisse
+Die komplette KB darf nicht dauerhaft im RAM gehalten werden.
+Eine Datenbank- oder Indexlösung wird langfristig notwendig sein.
+Status
+Offen.
+Eintrag 004 - Crawling
+Beobachtung
+Crawler sammelt deutlich weniger Daten als erwartet.
+Symptome
+Wenig neue Einträge.
+Langsame Fortschritte.
+Training erhält nicht genügend neue Daten.
+Vermutete Ursachen
+Fehler im Crawler.
+Schlechte Queue-Verwaltung.
+Fehlerhafte Pipeline.
+Blockierende Prozesse.
+Status
+Noch nicht untersucht.
