@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -261,7 +262,9 @@ class _Handler(BaseHTTPRequestHandler):
             lines = int(self._query_param("lines") or "20")
             self._json(200, _tail_logs(lines))
         elif path == "/training/status":
-            self._json(200, _training_state.copy())
+            self._json(200, _get_training_status())
+        elif path == "/training/live":
+            self._json(200, _get_training_live())
         elif path == "/crawl/status":
             self._json(200, _crawl_state.copy())
         elif path == "/kb/stats":
@@ -316,6 +319,8 @@ class _Handler(BaseHTTPRequestHandler):
             self._json(200, _start_training(data))
         elif path == "/training/stop":
             self._json(200, _stop_training())
+        elif path == "/training/reset":
+            self._json(200, _reset_training_state())
         elif path == "/crawl/start":
             self._json(200, _start_crawl())
         elif path == "/crawl/stop":
@@ -364,9 +369,36 @@ def _get_gpu_vram_from_registry() -> float:
     return 0.0
 
 
+_cached_gpu_name: Optional[str] = None
+
+
+def _get_cached_gpu_name() -> Optional[str]:
+    global _cached_gpu_name
+    if _cached_gpu_name is None:
+        _cached_gpu_name = _get_windows_gpu_name()
+    return _cached_gpu_name
+
+
+def _get_windows_gpu_name() -> Optional[str]:
+    try:
+        import wmi
+        c = wmi.WMI()
+        virtual_markers = ["virtual", "basic", "rdp", "parsec", "teamviewer", "anydesk", "splashtop", "vmware", "hyper-v"]
+        for controller in c.Win32_VideoController():
+            name = str(controller.Name or "").lower()
+            if not name:
+                continue
+            if any(marker in name for marker in virtual_markers):
+                continue
+            return str(controller.Name)
+    except Exception:
+        pass
+    return None
+
+
 def _system_stats() -> dict:
     import psutil
-    gpu_name = "None"
+    gpu_name = _get_cached_gpu_name() or "None"
     vram_total_gb = 0.0
     vram_used_gb = 0.0
     try:
@@ -385,6 +417,9 @@ def _system_stats() -> dict:
             gpu_name = f"DirectML: {device}"
             if os.name == "nt":
                 try:
+                    wmi_name = _get_windows_gpu_name()
+                    if wmi_name:
+                        gpu_name = wmi_name
                     vram_total_gb = _get_gpu_vram_from_registry()
                 except Exception:
                     pass
@@ -408,94 +443,6 @@ def _tail_logs(lines: int) -> list:
     with open(log_path, "r", encoding="utf-8") as f:
         all_lines = f.readlines()
     return [line.rstrip() for line in all_lines[-lines:]]
-
-
-def _monitor_training(proc: subprocess.Popen):
-    """Read training subprocess output line-by-line and store live logs."""
-    logs = []
-    try:
-        for line in iter(proc.stdout.readline, b''):
-            text = line.decode("utf-8", errors="ignore").rstrip()
-            if text:
-                logs.append(text)
-                with _training_state_lock:
-                    _training_state["logs"] = logs[-200:]
-                    print(f"[training] {text}")
-        proc.wait()
-        stderr = proc.stderr.read().decode("utf-8", errors="ignore") if proc.stderr else ""
-        if proc.returncode != 0:
-            error_line = stderr.splitlines()[-1] if stderr.splitlines() else "training exited with error"
-            logs.append(f"[ERROR] {error_line}")
-            with _training_state_lock:
-                _training_state["error"] = error_line
-                _training_state["logs"] = logs[-200:]
-    except Exception as e:
-        logs.append(f"[ERROR] monitor: {e}")
-        with _training_state_lock:
-            _training_state["error"] = str(e)
-            _training_state["logs"] = logs[-200:]
-    finally:
-        with _training_state_lock:
-            _training_state["running"] = False
-            _training_state["pid"] = None
-
-
-def _start_training(data: dict) -> dict:
-    with _training_state_lock:
-        if _training_state["running"]:
-            return {"ok": False, "error": "Training already running"}
-        _training_state["running"] = True
-        _training_state["error"] = None
-        _training_state["logs"] = []
-    try:
-        project_dir = Path.cwd()
-        if os.name == "nt":
-            script = project_dir / "train_windows.bat"
-            if not script.exists():
-                with _training_state_lock:
-                    _training_state["running"] = False
-                return {"ok": False, "error": f"train_windows.bat not found at {script}"}
-            proc = subprocess.Popen(
-                [str(script)],
-                cwd=str(project_dir),
-                creationflags=subprocess.CREATE_NO_WINDOW,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-        else:
-            script = project_dir / "train_linux.sh"
-            if not script.exists():
-                with _training_state_lock:
-                    _training_state["running"] = False
-                return {"ok": False, "error": f"train_linux.sh not found at {script}"}
-            proc = subprocess.Popen(["bash", str(script)], cwd=str(project_dir), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        with _training_state_lock:
-            _training_state["pid"] = proc.pid
-        threading.Thread(target=_monitor_training, args=(proc,), daemon=True).start()
-        return {"ok": True, "pid": proc.pid}
-    except Exception as e:
-        with _training_state_lock:
-            _training_state["running"] = False
-        return {"ok": False, "error": str(e)}
-
-
-def _stop_training() -> dict:
-    with _training_state_lock:
-        pid = _training_state.get("pid")
-    if pid:
-        try:
-            if os.name == "nt":
-                subprocess.Popen(["taskkill", "/T", "/F", "/PID", str(pid)], creationflags=subprocess.CREATE_NO_WINDOW)
-            else:
-                os.kill(pid, 9)
-        except ProcessLookupError:
-            pass
-        except Exception as e:
-            return {"ok": False, "error": str(e)}
-    with _training_state_lock:
-        _training_state["running"] = False
-        _training_state["pid"] = None
-    return {"ok": True}
 
 
 _crawl_thread: Optional[threading.Thread] = None
@@ -702,7 +649,7 @@ def _stop_autonomous() -> dict:
     return stop_autonomous()
 
 
-def _start_training(_data: dict) -> dict:
+def _start_training(data: dict) -> dict:
     with _training_state_lock:
         if _training_state["running"]:
             return {"ok": False, "error": "Training already running"}
@@ -710,11 +657,19 @@ def _start_training(_data: dict) -> dict:
         _training_state["error"] = None
         _training_state["logs"] = []
 
+    # External mode: Tauri manages the training PTY and just tells the API server
+    # that a process is running. This is used by the embedded PowerShell terminal.
+    if data.get("external"):
+        with _training_state_lock:
+            _training_state["pid"] = data.get("pid")
+        return {"ok": True, "pid": data.get("pid")}
+
     try:
-        cfg = load_config()
-        project_dir = Path(cfg.app.data_dir).parent if Path(cfg.app.data_dir).is_relative_to(Path.cwd()) else Path.cwd()
+        # Resolve project root from this server file (buildmc_ai/api/server.py -> repo root)
+        project_dir = Path(__file__).resolve().parent.parent.parent
         script = project_dir / "train_directml.py"
         if not script.exists():
+            # Fallback to cwd if the resolved path is not a checkout
             project_dir = Path.cwd()
             script = project_dir / "train_directml.py"
         if not script.exists():
@@ -724,73 +679,25 @@ def _start_training(_data: dict) -> dict:
             return {"ok": False, "error": "train_directml.py not found"}
 
         python = sys.executable
+        # Fallback: launch the training in a visible PowerShell window.
+        powershell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        command = f'& "{python}" "{script}"'
         proc = subprocess.Popen(
-            [python, str(script)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
+            [powershell, "-NoExit", "-Command", command],
             cwd=str(project_dir),
-            creationflags=0x08000000 if os.name == "nt" else 0,
+            creationflags=subprocess.CREATE_NEW_CONSOLE if os.name == "nt" else 0,
         )
         _training_state["pid"] = proc.pid
 
         def _monitor():
-            logs = []
             try:
-                for line in proc.stdout:
-                    line = line.rstrip()
-                    if not line:
-                        continue
-                    logs.append(line)
-                    if len(logs) > 500:
-                        logs = logs[-500:]
-                    # Parse progress from common transformers log patterns
-                    epoch = None
-                    step = None
-                    loss = None
-                    eta = None
-                    if "step=" in line:
-                        try:
-                            step_part = line.split("step=")[1].split()[0]
-                            step = int(step_part)
-                        except Exception:
-                            pass
-                    if "loss=" in line:
-                        try:
-                            loss_part = line.split("loss=")[1].split()[0]
-                            loss = float(loss_part)
-                        except Exception:
-                            pass
-                    if "epoch=" in line:
-                        try:
-                            epoch_part = line.split("epoch=")[1].split()[0]
-                            epoch = int(epoch_part)
-                        except Exception:
-                            pass
-                    if "eta=" in line or "remaining_time=" in line:
-                        try:
-                            eta_part = line.split("eta=")[1].split()[0] if "eta=" in line else line.split("remaining_time=")[1].split()[0]
-                            eta = eta_part
-                        except Exception:
-                            pass
-                    with _training_state_lock:
-                        if epoch is not None:
-                            _training_state["epoch"] = epoch
-                        if step is not None:
-                            _training_state["step"] = step
-                        if loss is not None:
-                            _training_state["loss"] = loss
-                        if eta is not None:
-                            _training_state["eta"] = eta
-                        _training_state["logs"] = logs
+                proc.wait()
             except Exception as e:
-                with _training_state_lock:
-                    _training_state["error"] = str(e)
+                print(f"[training] monitor error: {e}")
             finally:
                 with _training_state_lock:
                     _training_state["running"] = False
                     _training_state["pid"] = None
-                    _training_state["logs"] = logs
 
         threading.Thread(target=_monitor, daemon=True).start()
         return {"ok": True, "pid": proc.pid}
@@ -809,7 +716,9 @@ def _stop_training() -> dict:
     if pid:
         try:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+                # /T kills the whole process tree, so the PowerShell window and the
+                # Python child process are terminated together.
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
             else:
                 import signal
                 os.kill(pid, signal.SIGTERM)
@@ -819,6 +728,66 @@ def _stop_training() -> dict:
         _training_state["running"] = False
         _training_state["pid"] = None
     return {"ok": True}
+
+
+def _reset_training_state() -> dict:
+    try:
+        cfg = load_config()
+        state_file = Path(cfg.training.state_file)
+        if state_file.exists():
+            backup = state_file.with_suffix(f"_backup_reset_{int(time.time())}.json")
+            os.replace(state_file, backup)
+        # Also clear any checkpoint state in the output dir
+        checkpoints = get_data_dir() / "models" / "smollm-360m-buildmc" / "checkpoints"
+        if checkpoints.exists():
+            import shutil
+            shutil.rmtree(checkpoints, ignore_errors=True)
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+_training_status_cache = {"ts": 0.0, "data": None}
+
+
+def _get_training_status() -> dict:
+    from buildmc_ai.trainer.checkpoint_status import CheckpointStatusService
+
+    now = time.time()
+    with _training_state_lock:
+        cached_ts = _training_status_cache["ts"]
+        cached_data = _training_status_cache["data"]
+        if cached_data and now - cached_ts < 5.0:
+            return {**_training_state.copy(), "checkpoint": cached_data}
+
+    try:
+        cfg = load_config()
+        output_dir = get_data_dir() / "models" / "smollm-360m-buildmc"
+        service = CheckpointStatusService(
+            output_dir=str(output_dir),
+            max_steps=cfg.training.max_steps,
+        )
+        checkpoint_status = service.get_status()
+    except Exception as e:
+        checkpoint_status = {"error": str(e)}
+
+    if isinstance(checkpoint_status, dict) and "error" not in checkpoint_status:
+        gpu_name = _get_cached_gpu_name()
+        if gpu_name:
+            checkpoint_status["gpu"] = gpu_name
+
+    with _training_state_lock:
+        _training_status_cache["ts"] = now
+        _training_status_cache["data"] = checkpoint_status
+        status = _training_state.copy()
+
+    return {**status, "checkpoint": checkpoint_status}
+
+
+def _get_training_live() -> dict:
+    """Return only the lightweight in-memory training state, no disk scan."""
+    with _training_state_lock:
+        return _training_state.copy()
 
 
 def _get_autonomous_status() -> dict:

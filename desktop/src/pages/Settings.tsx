@@ -182,6 +182,7 @@ export function Settings() {
           <SettingSelect label="Base Model" value={draft.training?.base_model} options={BASE_MODELS} onChange={(v) => update("training", "base_model", v)} />
           <SettingField label="Epochs" type="number" step="1" value={draft.training?.num_train_epochs} onChange={(v) => update("training", "num_train_epochs", Number(v))} />
           <SettingField label="Max Steps" type="number" step="1" value={draft.training?.max_steps} onChange={(v) => update("training", "max_steps", Number(v))} />
+          <SettingField label="Chunk Size" type="number" step="1" value={draft.training?.chunk_size} onChange={(v) => update("training", "chunk_size", Number(v))} />
           <SettingField label="LoRA Rank" type="number" step="1" value={draft.training?.lora_rank} onChange={(v) => update("training", "lora_rank", Number(v))} />
           <SettingField label="LoRA Alpha" type="number" step="1" value={draft.training?.lora_alpha} onChange={(v) => update("training", "lora_alpha", Number(v))} />
           <SettingField label="Learning Rate" type="number" step="0.0001" value={draft.training?.learning_rate} onChange={(v) => update("training", "learning_rate", Number(v))} />

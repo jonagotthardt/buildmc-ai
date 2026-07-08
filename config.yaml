@@ -42,12 +42,18 @@ training:
   base_model: HuggingFaceTB/SmolLM-360M
   lora_rank: 16
   lora_alpha: 32
+  lora_target_modules: null
   learning_rate: 0.0002
   max_seq_length: 2048
-  num_train_epochs: 3
-  max_steps: 500
+  num_train_epochs: 1
+  max_steps: 50000
+  chunk_size: 50
+  training_db_path: data/training.db
+  state_file: data/training_state.json
+  checkpoint_status_file: data/training_status.json
   per_device_batch_size: 1
   gradient_accumulation_steps: 4
+  max_training_minutes: 0
   require_gpu: true
   use_gpu: true
   pause_while_processes:

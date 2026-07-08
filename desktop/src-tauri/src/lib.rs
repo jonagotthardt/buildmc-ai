@@ -10,7 +10,6 @@ use tauri::Manager;
 
 const API_PORT: u32 = 8787;
 const LOG_FILE: &str = "data/logs/scheduler.log";
-const TRAINING_LOG_FILE: &str = "data/logs/training.jsonl";
 
 #[derive(Default)]
 struct ServiceState {
@@ -105,6 +104,24 @@ async fn get_status(state: tauri::State<'_, ServiceState>) -> Result<Value, Stri
 
 #[command]
 async fn get_system_stats() -> Result<Value, String> {
+    // Prefer the Python API server's system stats; it uses Python WMI and avoids
+    // spawning PowerShell from Rust on every poll (which caused 0xc0000142 crashes).
+    match reqwest_client()
+        .get(format!("{}/system/stats", api_url()))
+        .send()
+        .await
+    {
+        Ok(resp) => {
+            if let Ok(resp) = resp.error_for_status() {
+                if let Ok(stats) = resp.json::<Value>().await {
+                    return Ok(stats);
+                }
+            }
+        }
+        Err(_) => {}
+    }
+
+    // Fallback when the API server is not reachable: CPU/RAM only, no GPU.
     let mut sys = System::new_with_specifics(
         RefreshKind::new()
             .with_cpu(CpuRefreshKind::everything())
@@ -115,90 +132,14 @@ async fn get_system_stats() -> Result<Value, String> {
     let total_mem = sys.total_memory() as f64 / 1024.0 / 1024.0 / 1024.0;
     let used_mem = sys.used_memory() as f64 / 1024.0 / 1024.0 / 1024.0;
 
-    let gpu_info = get_gpu_info().await;
-
     Ok(serde_json::json!({
         "cpu_percent": cpu,
         "ram_total_gb": total_mem,
         "ram_used_gb": used_mem,
-        "gpu_name": gpu_info.0,
-        "vram_total_gb": gpu_info.1,
-        "vram_used_gb": gpu_info.2,
+        "gpu_name": "Unknown GPU",
+        "vram_total_gb": 0.0,
+        "vram_used_gb": 0.0,
     }))
-}
-
-async fn get_gpu_info() -> (String, f64, f64) {
-    // On Windows, use WMI via PowerShell to get the primary GPU
-    if cfg!(target_os = "windows") {
-        return get_windows_gpu_info().await;
-    }
-    // Try rocm-smi on Linux
-    if let Ok(output) = tokio::process::Command::new("rocm-smi")
-        .args(["--showmeminfo", "VRAM", "--csv"])
-        .output()
-        .await
-    {
-        if output.status.success() {
-            let text = String::from_utf8_lossy(&output.stdout);
-            for line in text.lines().skip(1) {
-                let parts: Vec<&str> = line.split(',').collect();
-                if parts.len() >= 3 {
-                    if let (Ok(total), Ok(used)) = (parts[1].trim().parse::<f64>(), parts[2].trim().parse::<f64>()) {
-                        let name = get_gpu_name().await;
-                        return (name, total / 1024.0 / 1024.0, used / 1024.0 / 1024.0);
-                    }
-                }
-            }
-        }
-    }
-    // Fallback via rocminfo to at least get the name
-    (get_gpu_name().await, 0.0, 0.0)
-}
-
-async fn get_gpu_name() -> String {
-    if cfg!(target_os = "windows") {
-        return get_windows_gpu_name().await;
-    }
-    if let Ok(output) = tokio::process::Command::new("rocminfo").output().await {
-        let text = String::from_utf8_lossy(&output.stdout);
-        for line in text.lines() {
-            if line.contains("Marketing Name:") && !line.contains("CPU") {
-                return line.split("Marketing Name:").nth(1).unwrap_or("AMD GPU").trim().to_string();
-            }
-        }
-    }
-    "Unknown GPU".to_string()
-}
-
-async fn get_windows_gpu_name() -> String {
-    if let Ok(output) = tokio::process::Command::new("powershell")
-        .args(["-Command", "Get-CimInstance Win32_VideoController | Select-Object -First 1 Name | ConvertTo-Json -Compress"])
-        .output()
-        .await
-    {
-        let text = String::from_utf8_lossy(&output.stdout);
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            if let Some(name) = value.get("Name").and_then(|v| v.as_str()) {
-                return name.to_string();
-            }
-        }
-    }
-    "Unknown GPU".to_string()
-}
-
-async fn get_windows_gpu_info() -> (String, f64, f64) {
-    let name = get_windows_gpu_name().await;
-    let total_gb = if let Ok(output) = tokio::process::Command::new("powershell")
-        .args(["-Command", "(Get-CimInstance Win32_VideoController | Select-Object -First 1 AdapterRAM).AdapterRAM / 1GB | ConvertTo-Json -Compress"])
-        .output()
-        .await
-    {
-        let text = String::from_utf8_lossy(&output.stdout);
-        text.trim().parse::<f64>().unwrap_or(0.0)
-    } else {
-        0.0
-    };
-    (name, total_gb, 0.0)
 }
 
 #[command]
@@ -305,36 +246,26 @@ async fn stop_training() -> Result<Value, String> {
 
 #[command]
 async fn get_training_status() -> Result<Value, String> {
-    let mut status = reqwest_client()
+    reqwest_client()
         .get(format!("{}/training/status", api_url()))
         .send()
         .await
         .map_err(|e| e.to_string())?
         .json::<Value>()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
 
-    // Append last training log entry
-    let path = project_dir().join(TRAINING_LOG_FILE);
-    if let Ok(content) = tokio::fs::read_to_string(&path).await {
-        if let Some(last) = content.lines().last() {
-            if let Ok(entry) = serde_json::from_str::<Value>(last) {
-                if let Some(epoch) = entry.get("epoch") {
-                    status["epoch"] = epoch.clone();
-                }
-                if let Some(step) = entry.get("step") {
-                    status["step"] = step.clone();
-                }
-                if let Some(loss) = entry.get("loss") {
-                    status["loss"] = loss.clone();
-                }
-                if let Some(eta) = entry.get("eta") {
-                    status["eta"] = eta.clone();
-                }
-            }
-        }
-    }
-    Ok(status)
+#[command]
+async fn get_training_live() -> Result<Value, String> {
+    reqwest_client()
+        .get(format!("{}/training/live", api_url()))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?
+        .json::<Value>()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[command]
@@ -696,7 +627,7 @@ async fn start_local_api_server(state: tauri::State<'_, ServiceState>) -> Result
     }
     if cfg!(target_os = "windows") {
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
-        let python = std::fs::canonicalize(dir.join(".venv").join("Scripts").join("python.exe")).unwrap_or_else(|_| dir.join(".venv").join("Scripts").join("python.exe"));
+        let python = PathBuf::from(r"C:\Users\jonag\BuildMCDev\buildmc-ai-py310\Scripts\python.exe");
         let output = tokio::process::Command::new(&python)
             .args(["-m", "buildmc_ai.api.server"])
             .current_dir(&dir)
@@ -756,7 +687,7 @@ async fn start_local_scheduler(state: tauri::State<'_, ServiceState>) -> Result<
     }
     if cfg!(target_os = "windows") {
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
-        let python = std::fs::canonicalize(dir.join(".venv").join("Scripts").join("python.exe")).unwrap_or_else(|_| dir.join(".venv").join("Scripts").join("python.exe"));
+        let python = PathBuf::from(r"C:\Users\jonag\BuildMCDev\buildmc-ai-py310\Scripts\python.exe");
         let output = tokio::process::Command::new(&python)
             .args(["-m", "buildmc_ai.scheduler.main"])
             .current_dir(&dir)
@@ -800,7 +731,7 @@ async fn start_local_training(state: tauri::State<'_, ServiceState>) -> Result<V
     let dir = project_dir();
     if cfg!(target_os = "windows") {
         let dir = std::fs::canonicalize(&dir).unwrap_or(dir);
-        let python = std::fs::canonicalize(dir.join(".venv").join("Scripts").join("python.exe")).unwrap_or_else(|_| dir.join(".venv").join("Scripts").join("python.exe"));
+        let python = PathBuf::from(r"C:\Users\jonag\BuildMCDev\buildmc-ai-py310\Scripts\python.exe");
         let output = tokio::process::Command::new(&python)
             .args(["train_directml.py"])
             .current_dir(&dir)
@@ -889,6 +820,7 @@ pub fn run() {
             start_training,
             stop_training,
             get_training_status,
+            get_training_live,
             start_crawl,
             stop_crawl,
             get_crawl_status,

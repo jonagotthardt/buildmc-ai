@@ -33,12 +33,18 @@ class TrainingConfig(BaseModel):
     base_model: str = "HuggingFaceTB/SmolLM-360M"
     lora_rank: int = 16
     lora_alpha: int = 32
+    lora_target_modules: Optional[List[str]] = None
     learning_rate: float = 2.0e-4
     max_seq_length: int = 2048
-    num_train_epochs: int = 3
+    num_train_epochs: int = 1
     max_steps: int = 500
+    chunk_size: int = 50
+    training_db_path: str = "data/training.db"
+    state_file: str = "data/training_state.json"
+    checkpoint_status_file: str = "data/training_status.json"
     per_device_batch_size: int = 1
     gradient_accumulation_steps: int = 4
+    max_training_minutes: int = 0
     require_gpu: bool = True
     use_gpu: bool = True
     pause_while_processes: List[str] = Field(default_factory=list)

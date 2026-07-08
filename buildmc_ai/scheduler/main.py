@@ -14,7 +14,8 @@ from buildmc_ai.crawler.cli import run_crawl
 from buildmc_ai.kb.knowledge_base import KnowledgeBase
 from buildmc_ai.trainer.dataset_generator import generate_sft_from_kb, generate_dpo_from_feedback
 from buildmc_ai.trainer.train import train_lora
-from buildmc_ai.benchmark.evaluate import evaluate_model
+from buildmc_ai.trainer.training_db import TrainingDatabase
+from buildmc_ai.autonomous.benchmark.evaluate import evaluate_model
 
 
 def _is_gpu_available() -> bool:
@@ -202,15 +203,25 @@ def run_training_phase(config):
     kb_path = Path(config.knowledge_base.documents_path) / "chunks.json"
     feedback_path = Path(config.launcher.feedback_path)
 
-    sft_path = data_dir / "datasets" / "sft.jsonl"
+    db_path = Path(config.training.training_db_path)
     dpo_path = data_dir / "datasets" / "dpo.jsonl"
 
-    generate_sft_from_kb(str(kb_path), str(sft_path))
+    # Migrate legacy sft.jsonl once if the lifecycle DB does not exist yet.
+    legacy_sft_path = data_dir / "datasets" / "sft.jsonl"
+    if not db_path.exists() and legacy_sft_path.exists():
+        print(f"[scheduler] migrating legacy SFT dataset into {db_path}")
+        db = TrainingDatabase(db_path)
+        imported, duplicates = db.import_existing_sft_jsonl(str(legacy_sft_path))
+        print(f"[scheduler] migrated {imported} examples ({duplicates} duplicates)")
+
+    db = TrainingDatabase(db_path)
+    generate_sft_from_kb(str(kb_path), str(db_path))
     generate_dpo_from_feedback(str(feedback_path), str(dpo_path))
 
-    sft_count = _count_dataset_lines(sft_path)
-    if sft_count < config.training.min_new_examples:
-        print(f"[scheduler] only {sft_count} SFT examples, need {config.training.min_new_examples}; skipping training")
+    stats = db.count_by_status()
+    pending = stats.get("pending", 0)
+    if pending < config.training.min_new_examples:
+        print(f"[scheduler] only {pending} pending examples, need {config.training.min_new_examples}; skipping training")
         return None
 
     if not _is_system_idle(config.training.pause_while_processes):
@@ -230,7 +241,7 @@ def run_training_phase(config):
     output_dir = data_dir / "models" / f"{model_name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
     model_path = train_lora(
-        dataset_path=str(sft_path),
+        db_path=str(db_path),
         base_model=config.training.base_model,
         output_dir=str(output_dir),
         lora_rank=config.training.lora_rank,
@@ -238,8 +249,12 @@ def run_training_phase(config):
         learning_rate=config.training.learning_rate,
         max_seq_length=config.training.max_seq_length,
         num_train_epochs=config.training.num_train_epochs,
+        max_steps=config.training.max_steps,
+        chunk_size=config.training.chunk_size,
+        state_file=config.training.state_file,
         per_device_batch_size=config.training.per_device_batch_size,
         gradient_accumulation_steps=config.training.gradient_accumulation_steps,
+        lora_target_modules=config.training.lora_target_modules,
     )
 
     return model_path

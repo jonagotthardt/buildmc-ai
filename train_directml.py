@@ -1,8 +1,14 @@
+import os
 import torch
 from pathlib import Path
 from buildmc_ai.config import load_config
 from buildmc_ai.trainer.train import train_lora
 from buildmc_ai.utils.resource_limits import apply_limits
+
+# Ensure relative paths (config.yaml, data/, etc.) resolve from the project root
+# regardless of where the script is launched from.
+_PROJECT_ROOT = Path(__file__).resolve().parent
+os.chdir(_PROJECT_ROOT)
 
 cfg = load_config()
 # Training should use full GPU/CPU power - no CPU throttling
@@ -22,7 +28,6 @@ try:
     if torch_directml.device_count() > 0:
         device = torch_directml.device(0)
         print('DirectML device:', device)
-        torch.set_default_device(device)
     else:
         print('[train_directml] no DirectML device found, using CPU')
         device = torch.device('cpu')
@@ -39,7 +44,7 @@ output_dir = Path(model_output_dir) / 'smollm-360m-buildmc'
 output_dir.mkdir(parents=True, exist_ok=True)
 
 result = train_lora(
-    dataset_path='data/datasets/sft.jsonl',
+    db_path=training_cfg.training_db_path,
     base_model=base_model,
     output_dir=str(output_dir),
     lora_rank=training_cfg.lora_rank,
@@ -48,8 +53,11 @@ result = train_lora(
     max_seq_length=training_cfg.max_seq_length,
     num_train_epochs=training_cfg.num_train_epochs,
     max_steps=training_cfg.max_steps,
+    chunk_size=training_cfg.chunk_size,
+    state_file=training_cfg.state_file,
     per_device_batch_size=training_cfg.per_device_batch_size,
     gradient_accumulation_steps=training_cfg.gradient_accumulation_steps,
+    lora_target_modules=training_cfg.lora_target_modules,
 )
 
 if not result:

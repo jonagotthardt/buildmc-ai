@@ -78,21 +78,20 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
   };
 
   const refresh = async () => {
-    try {
-      const s = await api.getStatus();
-      setStatus(s);
-      setError(null);
-      setFailures(0);
-      setReachable(true);
-    } catch (e: any) {
-      const next = failures + 1;
-      setFailures(next);
-      if (next >= 3) {
-        setReachable(false);
-        setStatus({ error: "API not reachable" });
-      }
-    }
     await Promise.allSettled([
+      api.getStatus().then((s) => {
+        setStatus(s);
+        setError(null);
+        setFailures(0);
+        setReachable(true);
+      }).catch(() => {
+        const next = failures + 1;
+        setFailures(next);
+        if (next >= 3) {
+          setReachable(false);
+          setStatus({ error: "API not reachable" });
+        }
+      }),
       api.getSystemStats().then(setSystem),
       api.getLogs(20).then(setLogs),
       api.getTrainingStatus().then(setTraining),
@@ -104,10 +103,25 @@ export function AppStatusProvider({ children }: { children: ReactNode }) {
     ]);
   };
 
+  const refreshTrainingLive = async () => {
+    try {
+      const live = await api.getTrainingLive();
+      setTraining((prev: any) => ({ ...prev, ...live }));
+      setError(null);
+      setReachable(true);
+    } catch {
+      // API may not be up yet; full refresh handles reachability tracking.
+    }
+  };
+
   useEffect(() => {
     refresh();
-    const interval = setInterval(refresh, 5000);
-    return () => clearInterval(interval);
+    const fullInterval = setInterval(refresh, 5000);
+    const liveInterval = setInterval(refreshTrainingLive, 1000);
+    return () => {
+      clearInterval(fullInterval);
+      clearInterval(liveInterval);
+    };
   }, []);
 
   return (

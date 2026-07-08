@@ -3,4 +3,4 @@ REM train_windows.bat — start BuildMC AI training on Windows using DirectML (A
 
 cd /D "%USERPROFILE%\CascadeProjects\buildmc-ai"
 
-.venv\Scripts\python.exe train_directml.py
+C:\Users\jonag\BuildMCDev\buildmc-ai-py310\Scripts\python.exe train_directml.py

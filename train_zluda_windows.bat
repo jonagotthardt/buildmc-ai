@@ -5,4 +5,4 @@ cd /D "%USERPROFILE%\CascadeProjects\buildmc-ai"
 set PYTHONPATH=.
 set ZLUDA_NIGHTLY=1
 
-%USERPROFILE%\ZLUDA\zluda.exe -- .venv\Scripts\python.exe train_zluda.py
+%USERPROFILE%\ZLUDA\zluda.exe -- C:\Users\jonag\BuildMCDev\buildmc-ai-py310\Scripts\python.exe train_zluda.py
